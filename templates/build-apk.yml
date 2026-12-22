@@ -1,0 +1,27 @@
+# Copy to .github/workflows/build-apk.yml in the app repo.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build-type:
+        description: "APK type"
+        type: choice
+        options: [debug, release]
+        default: debug
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    uses: zulianAdryan/android-apk-compiler/.github/workflows/build-android.yml@main
+    with:
+      build-type: ${{ inputs.build-type || 'debug' }}
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}

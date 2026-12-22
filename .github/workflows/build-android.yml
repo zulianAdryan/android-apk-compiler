@@ -1,0 +1,161 @@
+name: Build Android APK
+
+# Reusable workflow: called from each app repo (see templates/build-apk.yml).
+# It runs inside the caller repo, so code, secrets and APKs stay there.
+on:
+  workflow_call:
+    inputs:
+      build-type:
+        description: "debug or release"
+        type: string
+        default: debug
+      project-dir:
+        description: "Folder that contains settings.gradle(.kts)"
+        type: string
+        default: "."
+      java-version:
+        type: string
+        default: "21"
+      gradle-version:
+        description: "Overrides the detected Gradle version"
+        type: string
+        default: ""
+      retention-days:
+        type: number
+        default: 7
+    secrets:
+      ENV_FILE:
+        description: "Full content of the .env file"
+        required: false
+      RELEASE_KEYSTORE_BASE64:
+        description: "Base64 of the release keystore (key alias must be 'upload')"
+        required: false
+      STORE_PASSWORD:
+        required: false
+      KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.project-dir }}
+    env:
+      BUILD_TYPE: ${{ inputs.build-type }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate project
+        run: |
+          if [[ "$BUILD_TYPE" != "debug" && "$BUILD_TYPE" != "release" ]]; then
+            echo "::error::build-type must be 'debug' or 'release'"
+            exit 1
+          fi
+          if [[ ! -f settings.gradle.kts && ! -f settings.gradle ]]; then
+            echo "::error::No settings.gradle(.kts) found. This is not an Android project, or project-dir is wrong."
+            exit 1
+          fi
+
+      # AI Studio exports often have no gradlew, so Gradle is installed directly.
+      - name: Detect Gradle version
+        id: gradle
+        env:
+          GRADLE_VERSION_OVERRIDE: ${{ inputs.gradle-version }}
+          DEFAULT_GRADLE_VERSION: "9.3.1"
+        run: |
+          version="$GRADLE_VERSION_OVERRIDE"
+          wrapper_file="gradle/wrapper/gradle-wrapper.properties"
+          if [[ -z "$version" && -f "$wrapper_file" ]]; then
+            version="$(sed -nE 's/^distributionUrl=.*gradle-(.+)-(bin|all)\.zip.*/\1/p' "$wrapper_file")"
+          fi
+          version="${version:-$DEFAULT_GRADLE_VERSION}"
+          echo "Using Gradle $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ steps.gradle.outputs.version }}
+          cache-provider: basic
+
+      - name: Create .env
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          if [[ -n "$ENV_FILE" ]]; then
+            printf '%s\n' "$ENV_FILE" > .env
+          else
+            echo "::notice::ENV_FILE secret is not set. Values from .env.example are used, if any."
+          fi
+
+      # debug.keystore is git-ignored by AI Studio, but its base64 copy is usually exported.
+      - name: Prepare debug keystore
+        if: inputs.build-type == 'debug'
+        run: |
+          if [[ -f debug.keystore ]]; then
+            echo "Using the committed debug.keystore"
+          elif [[ -f debug.keystore.base64 ]]; then
+            base64 --decode --ignore-garbage debug.keystore.base64 > debug.keystore
+            echo "Restored debug.keystore from base64"
+          else
+            keytool -genkeypair -keystore debug.keystore -storetype PKCS12 \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::warning::No debug keystore in the repo, so a temporary one was generated. Uninstall the old app before installing this APK."
+          fi
+
+      - name: Prepare release keystore
+        if: inputs.build-type == 'release'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for name in RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Release builds need the $name secret"
+              exit 1
+            fi
+          done
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$RUNNER_TEMP/release.jks"
+
+      - name: Build APK
+        env:
+          # Variable names expected by the signingConfig that AI Studio generates
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle ":app:assemble${BUILD_TYPE^}" --stacktrace
+
+      - name: Collect APK
+        id: apk
+        run: |
+          apk_path="$(find "app/build/outputs/apk/$BUILD_TYPE" -name '*.apk' -print -quit)"
+          if [[ -z "$apk_path" ]]; then
+            echo "::error::Build finished but no APK was found"
+            exit 1
+          fi
+          output="$RUNNER_TEMP/${GITHUB_REPOSITORY##*/}-$BUILD_TYPE-$GITHUB_RUN_NUMBER.apk"
+          cp "$apk_path" "$output"
+          echo "path=$output" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.apk.outputs.path }}
+          # Upload the raw .apk instead of a zip
+          archive: false
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
