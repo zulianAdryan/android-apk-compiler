@@ -5,10 +5,19 @@ This repo contains only the workflow. Code, secrets, and APKs stay in each proje
 
 ## Connect a new project
 
-1. Publish the Android project from AI Studio to a GitHub repo.
-2. Copy `templates/build-apk.yml` to `.github/workflows/build-apk.yml` in the project repo.
-3. Push to `main`, or run it manually from the **Actions** tab.
-4. Download the APK from the run page, under **Artifacts** (kept for 7 days).
+`main` belongs to AI Studio. The build setup lives on a separate `apk-build` branch.
+
+1. Publish the Android project from AI Studio to a GitHub repo (`main`).
+2. Create an `apk-build` branch from `main`.
+3. On that branch, copy `templates/build-apk.yml` to `.github/workflows/build-apk.yml` and push.
+
+## Build a new APK
+
+1. Push changes from AI Studio to `main`.
+2. Merge `main` into `apk-build` (never the other way around). The build starts automatically.
+3. Download the APK from the run page, under **Artifacts** (kept for 7 days).
+
+The template builds a debug APK. Set `build-type: release` for a release APK.
 
 ## Secrets
 

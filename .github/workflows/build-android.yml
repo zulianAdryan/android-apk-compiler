@@ -89,6 +89,8 @@ jobs:
         with:
           gradle-version: ${{ steps.gradle.outputs.version }}
           cache-provider: basic
+          # Builds run on a non-default branch, where caching is read-only by default
+          cache-read-only: false
 
       - name: Create .env
         env:

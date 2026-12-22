@@ -1,16 +1,12 @@
-# Copy to .github/workflows/build-apk.yml in the app repo.
+# Copy to .github/workflows/build-apk.yml on the "apk-build" branch of the app repo.
+# Keep it off main, so AI Studio updates to main never touch it.
 name: Build APK
 
+# GitHub shows the manual "Run workflow" button only for workflows on the default
+# branch, so builds are triggered by merging main into apk-build.
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      build-type:
-        description: "APK type"
-        type: choice
-        options: [debug, release]
-        default: debug
+    branches: [apk-build]
 
 permissions:
   contents: read
@@ -19,7 +15,7 @@ jobs:
   apk:
     uses: zulianAdryan/android-apk-compiler/.github/workflows/build-android.yml@main
     with:
-      build-type: ${{ inputs.build-type || 'debug' }}
+      build-type: debug
     secrets:
       ENV_FILE: ${{ secrets.ENV_FILE }}
       RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
