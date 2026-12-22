@@ -15,7 +15,7 @@ jobs:
   apk:
     uses: zulianAdryan/android-apk-compiler/.github/workflows/build-android.yml@main
     with:
-      build-type: debug
+      build-type: release
     secrets:
       ENV_FILE: ${{ secrets.ENV_FILE }}
       RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}

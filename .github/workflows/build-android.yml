@@ -6,9 +6,9 @@ on:
   workflow_call:
     inputs:
       build-type:
-        description: "debug or release"
+        description: "release or debug"
         type: string
-        default: debug
+        default: release
       project-dir:
         description: "Folder that contains settings.gradle(.kts)"
         type: string
